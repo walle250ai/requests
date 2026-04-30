@@ -441,6 +441,7 @@ class Session(SessionRedirectMixin):
         "trust_env",
         "max_redirects",
         "default_timeout",
+        "default_params",
     ]
 
     def __init__(self):
@@ -502,19 +503,45 @@ class Session(SessionRedirectMixin):
         self.cookies = cookiejar_from_dict({})
 
         #: Default timeout for requests, in seconds.
-        #: This can be a float, or a (connect timeout, read timeout) tuple.
-        self.default_timeout = None
+        #: This can be a float, int, or a (connect timeout, read timeout) tuple.
+        self._default_timeout = None
+
+        #: Default query parameters to merge with each request's params.
+        #: Request params take precedence over these.
+        self.default_params = {}
 
         # Default connection adapters.
         self.adapters = OrderedDict()
         self.mount("https://", HTTPAdapter())
         self.mount("http://", HTTPAdapter())
 
+        self.default_timeout = None
+
     def __enter__(self):
         return self
 
     def __exit__(self, *args):
         self.close()
+
+    @property
+    def default_timeout(self):
+        """The default timeout for requests sent from this session.
+
+        Can be None (no timeout), a float/int (both connect and read timeout),
+        or a (connect_timeout, read_timeout) tuple.
+
+        :rtype: None | float | int | tuple[float | int | None, float | int | None]
+        """
+        return self._default_timeout
+
+    @default_timeout.setter
+    def default_timeout(self, value):
+        """Set the default timeout, with validation.
+
+        :param value: The timeout value to set.
+        :raises ValueError: If the timeout value is invalid.
+        """
+        self._default_timeout = validate_timeout(value)
 
     def prepare_request(self, request):
         """Constructs a :class:`PreparedRequest <PreparedRequest>` for
@@ -542,6 +569,8 @@ class Session(SessionRedirectMixin):
         if self.trust_env and not auth and not self.auth:
             auth = get_netrc_auth(request.url)
 
+        merged_params = merge_setting(self.default_params, self.params)
+
         p = PreparedRequest()
         p.prepare(
             method=request.method.upper(),
@@ -552,7 +581,7 @@ class Session(SessionRedirectMixin):
             headers=merge_setting(
                 request.headers, self.headers, dict_class=CaseInsensitiveDict
             ),
-            params=merge_setting(request.params, self.params),
+            params=merge_setting(request.params, merged_params),
             auth=merge_setting(auth, self.auth),
             cookies=merged_cookies,
             hooks=merge_hooks(request.hooks, self.hooks),

@@ -371,3 +371,138 @@ class TestResponseRetryAfterDatetime:
         now = datetime.datetime.now(datetime.timezone.utc)
         calculated_seconds = max(0, int((retry_after_dt - now).total_seconds()))
         assert abs(calculated_seconds - retry_after_sec) <= 2
+
+
+class TestSessionDefaultTimeoutProperty:
+    """Tests for Session.default_timeout as a @property with validation."""
+
+    def test_default_timeout_setter_raises_on_negative(self):
+        """Setting default_timeout = -1 should raise ValueError immediately."""
+        s = requests.Session()
+        with pytest.raises(ValueError) as excinfo:
+            s.default_timeout = -1
+        assert "positive" in str(excinfo.value).lower()
+
+    def test_default_timeout_setter_raises_on_zero_tuple(self):
+        """Setting default_timeout = (0, 5) should raise ValueError immediately."""
+        s = requests.Session()
+        with pytest.raises(ValueError) as excinfo:
+            s.default_timeout = (0, 5)
+        assert "connect timeout" in str(excinfo.value).lower()
+
+    def test_default_timeout_setter_raises_on_negative_tuple(self):
+        """Setting default_timeout = (-1, 3) should raise ValueError immediately."""
+        s = requests.Session()
+        with pytest.raises(ValueError) as excinfo:
+            s.default_timeout = (-1, 3)
+        assert "connect timeout" in str(excinfo.value).lower()
+
+    def test_default_timeout_setter_accepts_valid_tuple(self):
+        """Setting default_timeout = (1.5, 3) should succeed."""
+        s = requests.Session()
+        s.default_timeout = (1.5, 3)
+        assert s.default_timeout == (1.5, 3)
+
+    def test_default_timeout_setter_accepts_valid_scalar(self):
+        """Setting default_timeout = 5 should succeed."""
+        s = requests.Session()
+        s.default_timeout = 5
+        assert s.default_timeout == 5
+
+    def test_default_timeout_setter_accepts_none(self):
+        """Setting default_timeout = None should succeed."""
+        s = requests.Session()
+        s.default_timeout = None
+        assert s.default_timeout is None
+
+    def test_default_timeout_init_goes_through_setter(self):
+        """Verify that __init__ uses the property setter path."""
+        s = requests.Session()
+        assert s.default_timeout is None
+        assert hasattr(s, "_default_timeout")
+
+
+class TestSessionDefaultParams:
+    """Tests for Session.default_params feature."""
+
+    def test_default_params_appears_in_request_url(self):
+        """default_params keys should appear in the prepared request URL."""
+        s = requests.Session()
+        s.default_params = {"api_key": "secret123", "version": "v1"}
+
+        req = requests.Request("GET", "http://example.com/api")
+        prepped = s.prepare_request(req)
+
+        assert "api_key=secret123" in prepped.url
+        assert "version=v1" in prepped.url
+
+    def test_request_params_override_default_params(self):
+        """Request params should override default_params with the same key."""
+        s = requests.Session()
+        s.default_params = {"api_key": "secret123", "version": "v1"}
+
+        req = requests.Request("GET", "http://example.com/api", params={"version": "v2"})
+        prepped = s.prepare_request(req)
+
+        assert "api_key=secret123" in prepped.url
+        assert "version=v2" in prepped.url
+        assert "version=v1" not in prepped.url
+
+    def test_default_params_empty_no_regression(self):
+        """default_params={} should have no effect on existing behavior."""
+        s1 = requests.Session()
+        s1.default_params = {}
+
+        s2 = requests.Session()
+
+        req1 = requests.Request("GET", "http://example.com/api", params={"foo": "bar"})
+        prepped1 = s1.prepare_request(req1)
+
+        req2 = requests.Request("GET", "http://example.com/api", params={"foo": "bar"})
+        prepped2 = s2.prepare_request(req2)
+
+        assert prepped1.url == prepped2.url
+
+    def test_default_params_pickleable(self):
+        """Session with default_params should be picklable."""
+        s = requests.Session()
+        s.default_params = {"api_key": "secret123", "version": "v1"}
+
+        pickled = pickle.dumps(s)
+        unpickled = pickle.loads(pickled)
+
+        assert unpickled.default_params == {"api_key": "secret123", "version": "v1"}
+
+    def test_default_params_empty_dict_pickleable(self):
+        """Session with default_params={} should be picklable."""
+        s = requests.Session()
+        s.default_params = {}
+
+        pickled = pickle.dumps(s)
+        unpickled = pickle.loads(pickled)
+
+        assert unpickled.default_params == {}
+
+    def test_default_params_merged_with_session_params(self):
+        """default_params should be merged with existing self.params."""
+        s = requests.Session()
+        s.params = {"session_key": "session_val"}
+        s.default_params = {"default_key": "default_val"}
+
+        req = requests.Request("GET", "http://example.com/api")
+        prepped = s.prepare_request(req)
+
+        assert "session_key=session_val" in prepped.url
+        assert "default_key=default_val" in prepped.url
+
+    def test_default_params_overrides_session_params(self):
+        """default_params should take precedence over self.params."""
+        s = requests.Session()
+        s.params = {"key": "session_value"}
+        s.default_params = {"key": "default_value"}
+
+        req = requests.Request("GET", "http://example.com/api")
+        prepped = s.prepare_request(req)
+
+        assert "key=default_value" in prepped.url
+        assert "key=session_value" not in prepped.url
