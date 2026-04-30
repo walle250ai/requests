@@ -822,6 +822,42 @@ class Response:
             return None
 
     @property
+    def retry_after_datetime(self):
+        """Returns the absolute UTC datetime when the request should be retried,
+        as specified by the Retry-After response header.
+
+        Returns None if there is no Retry-After header or if it cannot be parsed.
+
+        If Retry-After is an integer (e.g., "Retry-After: 120"), returns the current
+        UTC time plus that many seconds.
+
+        If Retry-After is an HTTP date (e.g., "Retry-After: Wed, 21 Oct 2025 07:28:00 GMT"),
+        returns that datetime as a timezone-aware UTC datetime.
+
+        :rtype: datetime.datetime | None
+        """
+        retry_after = self.headers.get("retry-after")
+        if retry_after is None:
+            return None
+
+        try:
+            seconds = int(retry_after)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            return now + datetime.timedelta(seconds=seconds)
+        except ValueError:
+            pass
+
+        try:
+            parsed_date = email.utils.parsedate_to_datetime(retry_after)
+            if parsed_date is None:
+                return None
+            if parsed_date.tzinfo is None:
+                parsed_date = parsed_date.replace(tzinfo=datetime.timezone.utc)
+            return parsed_date
+        except (ValueError, TypeError):
+            return None
+
+    @property
     def apparent_encoding(self):
         """The apparent encoding, provided by the charset_normalizer or chardet libraries."""
         if chardet is not None:
