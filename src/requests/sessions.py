@@ -59,6 +59,13 @@ else:
     preferred_clock = time.time
 
 
+class _NotSet:
+    pass
+
+
+_NOT_SET = _NotSet()
+
+
 def merge_setting(request_setting, session_setting, dict_class=OrderedDict):
     """Determines appropriate setting for a given request, taking into account
     the explicit setting on that request, and the setting in the session. If a
@@ -385,6 +392,7 @@ class Session(SessionRedirectMixin):
         "stream",
         "trust_env",
         "max_redirects",
+        "default_timeout",
     ]
 
     def __init__(self):
@@ -444,6 +452,10 @@ class Session(SessionRedirectMixin):
         #: :class:`RequestsCookieJar <requests.cookies.RequestsCookieJar>`, but
         #: may be any other ``cookielib.CookieJar`` compatible object.
         self.cookies = cookiejar_from_dict({})
+
+        #: Default timeout for requests, in seconds.
+        #: This can be a float, or a (connect timeout, read timeout) tuple.
+        self.default_timeout = None
 
         # Default connection adapters.
         self.adapters = OrderedDict()
@@ -509,7 +521,7 @@ class Session(SessionRedirectMixin):
         cookies=None,
         files=None,
         auth=None,
-        timeout=None,
+        timeout=_NOT_SET,
         allow_redirects=True,
         proxies=None,
         hooks=None,
@@ -582,7 +594,9 @@ class Session(SessionRedirectMixin):
             prep.url, proxies, stream, verify, cert
         )
 
-        # Send the request.
+        if timeout is _NOT_SET:
+            timeout = self.default_timeout
+
         send_kwargs = {
             "timeout": timeout,
             "allow_redirects": allow_redirects,
