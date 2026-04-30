@@ -59,6 +59,61 @@ else:
     preferred_clock = time.time
 
 
+class _NotSet:
+    pass
+
+
+_NOT_SET = _NotSet()
+
+
+def validate_timeout(value):
+    """Validate a timeout value.
+
+    :param value: The timeout value to validate. Can be None, a float/int,
+        or a (connect_timeout, read_timeout) tuple.
+    :raises ValueError: If the timeout value is invalid, such as containing
+        non-positive numbers in a tuple.
+    :return: The validated timeout value (unchanged if valid).
+    """
+    if value is None:
+        return value
+
+    if isinstance(value, tuple):
+        if len(value) != 2:
+            raise ValueError(
+                f"Invalid timeout tuple {value}. "
+                "Pass a (connect, read) timeout tuple with exactly two elements, "
+                "or a single float/int to set both timeouts to the same value."
+            )
+        connect, read = value
+        if connect is not None and connect <= 0:
+            raise ValueError(
+                f"Invalid connect timeout {connect}. "
+                "Connect timeout must be a positive number or None."
+            )
+        if read is not None and read <= 0:
+            raise ValueError(
+                f"Invalid read timeout {read}. "
+                "Read timeout must be a positive number or None."
+            )
+    else:
+        try:
+            float_value = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"Invalid timeout {value!r}. "
+                "Pass a (connect, read) timeout tuple, "
+                "a single float/int, or None."
+            )
+        if float_value <= 0:
+            raise ValueError(
+                f"Invalid timeout {value}. "
+                "Timeout must be a positive number, a (connect, read) tuple, or None."
+            )
+
+    return value
+
+
 def merge_setting(request_setting, session_setting, dict_class=OrderedDict):
     """Determines appropriate setting for a given request, taking into account
     the explicit setting on that request, and the setting in the session. If a
@@ -385,6 +440,7 @@ class Session(SessionRedirectMixin):
         "stream",
         "trust_env",
         "max_redirects",
+        "default_timeout",
     ]
 
     def __init__(self):
@@ -444,6 +500,10 @@ class Session(SessionRedirectMixin):
         #: :class:`RequestsCookieJar <requests.cookies.RequestsCookieJar>`, but
         #: may be any other ``cookielib.CookieJar`` compatible object.
         self.cookies = cookiejar_from_dict({})
+
+        #: Default timeout for requests, in seconds.
+        #: This can be a float, or a (connect timeout, read timeout) tuple.
+        self.default_timeout = None
 
         # Default connection adapters.
         self.adapters = OrderedDict()
@@ -509,7 +569,7 @@ class Session(SessionRedirectMixin):
         cookies=None,
         files=None,
         auth=None,
-        timeout=None,
+        timeout=_NOT_SET,
         allow_redirects=True,
         proxies=None,
         hooks=None,
@@ -582,7 +642,11 @@ class Session(SessionRedirectMixin):
             prep.url, proxies, stream, verify, cert
         )
 
-        # Send the request.
+        if timeout is _NOT_SET:
+            timeout = self.default_timeout
+
+        timeout = validate_timeout(timeout)
+
         send_kwargs = {
             "timeout": timeout,
             "allow_redirects": allow_redirects,

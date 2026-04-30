@@ -6,6 +6,7 @@ This module contains the primary objects that power Requests.
 """
 
 import datetime
+import email.utils
 
 # Import encoding now, to avoid implicit import later.
 # Implicit import within threads may cause LookupError when standard library is in a ZIP,
@@ -787,6 +788,74 @@ class Response:
     def next(self):
         """Returns a PreparedRequest for the next request in a redirect chain, if there is one."""
         return self._next
+
+    @property
+    def retry_after(self):
+        """Returns the number of seconds to wait before retrying the request,
+        as specified by the Retry-After response header.
+
+        Returns None if there is no Retry-After header.
+
+        If Retry-After is an integer (e.g., "Retry-After: 120"), returns that integer.
+        If Retry-After is an HTTP date (e.g., "Retry-After: Wed, 21 Oct 2025 07:28:00 GMT"),
+        returns the number of seconds from now until that time (minimum 0).
+
+        :rtype: int | None
+        """
+        retry_after = self.headers.get("retry-after")
+        if retry_after is None:
+            return None
+
+        try:
+            return int(retry_after)
+        except ValueError:
+            pass
+
+        try:
+            parsed_date = email.utils.parsedate_to_datetime(retry_after)
+            if parsed_date is None:
+                return None
+            now = datetime.datetime.now(datetime.timezone.utc)
+            delta = parsed_date - now
+            return max(0, int(delta.total_seconds()))
+        except (ValueError, TypeError):
+            return None
+
+    @property
+    def retry_after_datetime(self):
+        """Returns the absolute UTC datetime when the request should be retried,
+        as specified by the Retry-After response header.
+
+        Returns None if there is no Retry-After header or if it cannot be parsed.
+
+        If Retry-After is an integer (e.g., "Retry-After: 120"), returns the current
+        UTC time plus that many seconds.
+
+        If Retry-After is an HTTP date (e.g., "Retry-After: Wed, 21 Oct 2025 07:28:00 GMT"),
+        returns that datetime as a timezone-aware UTC datetime.
+
+        :rtype: datetime.datetime | None
+        """
+        retry_after = self.headers.get("retry-after")
+        if retry_after is None:
+            return None
+
+        try:
+            seconds = int(retry_after)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            return now + datetime.timedelta(seconds=seconds)
+        except ValueError:
+            pass
+
+        try:
+            parsed_date = email.utils.parsedate_to_datetime(retry_after)
+            if parsed_date is None:
+                return None
+            if parsed_date.tzinfo is None:
+                parsed_date = parsed_date.replace(tzinfo=datetime.timezone.utc)
+            return parsed_date
+        except (ValueError, TypeError):
+            return None
 
     @property
     def apparent_encoding(self):
